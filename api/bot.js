@@ -4,12 +4,12 @@ module.exports = async (req, res) => {
   if (req.method === 'GET') return res.status(200).send('OK')
   
   const BOT_TOKEN    = process.env.BOT_TOKEN    || ''
-  const ADMIN_ID     = process.env.ADMIN_ID     || '6427084234'
+  const ADMIN_ID     = process.env.ADMIN_ID     || ''
   const BIN_KEY      = process.env.JSONBIN_KEY  || ''
-  const CLOUD_NAME   = process.env.CLOUDINARY_NAME   || 'dorw8vhwq'
-  const CLOUD_KEY    = process.env.CLOUDINARY_KEY    || '499294615748537'
-  const CLOUD_SECRET = process.env.CLOUDINARY_SECRET || 'z17JJ6bKde2TJqGd0fIdokftHi8'
-  const KARIOS_BIN   = 'https://api.jsonbin.io/v3/b/6a2b9c8ff5f4af5e29e4612d'
+  const CLOUD_NAME   = process.env.CLOUDINARY_NAME   || ''
+  const CLOUD_KEY    = process.env.CLOUDINARY_KEY    || ''
+  const CLOUD_SECRET = process.env.CLOUDINARY_SECRET || ''
+  const KARIOS_BIN   = (process.env.KARIOS_BIN_URL || '')
   
   const SITES = {
     karios: {
@@ -20,7 +20,7 @@ module.exports = async (req, res) => {
     },
     mamas: {
       name: "Mama's Kitchen", emoji: '️',
-      binUrl: 'https://api.jsonbin.io/v3/b/6a482123f5f4af5e295c3098',
+      binUrl: (process.env.MAMAS_BIN_URL || ''),
       itemFormat: 'Dish | Tag | Price | Description',
       itemExample: 'Jollof Rice | Bestseller | $12 | Smoky party rice with grilled chicken',
     },
@@ -52,7 +52,7 @@ module.exports = async (req, res) => {
       return {
         works: rec.works || [], testimonials: rec.testimonials || [], logo: rec.logo || '',
         automations: rec.automations || [], partners: rec.partners || [], socials: rec.socials || {},
-        team: rec.team || [], pending_voice: rec.pending_voice || null,
+        team: rec.team || [], crm: rec.crm || [], crm: rec.crm || [], pending_voice: rec.pending_voice || null,
       }
     } catch { return { works: [], testimonials: [], logo: '', automations: [], partners: [], socials: {}, team: [], pending_voice: null } }
   }
@@ -196,10 +196,16 @@ module.exports = async (req, res) => {
       const db = await getData(SITES.mamas.binUrl);
       if (db.pending_voice) {
         const { title, tag, result1, result2 } = db.pending_voice.parsed;
-        const finalData = {
+        if (/^crm\s*:/i.test(cleanCaption)) {
+      const [cn, cd, cu] = cleanCaption.replace(/^crm\s*:/i,'').split('|').map(s=>s.trim())
+      if (!cn || !/^https?:\/\//i.test(cu||'')) { await send(chatId, 'Format: <code>karios: crm: Name | Desc | https://site.com</code>'); return res.status(200).send('OK') }
+      currentDb.crm = [{ id: Date.now(), name: cn, desc: cd||'', url: cu, imgUrl, addedAt: new Date().toISOString() }, ...(currentDb.crm||[])]
+      await saveData(site.binUrl, currentDb); await send(chatId, `✅ CRM site added: <b>${cn}</b>`); return res.status(200).send('OK')
+    }
+    const finalData = {
           works: [{ id: Date.now(), title, tag, result1, result2, imgUrl: db.pending_voice.imgUrl || '', addedAt: new Date().toISOString() }, ...(db.works || [])],
           testimonials: db.testimonials || [], logo: db.logo || '', automations: db.automations || [],
-          partners: db.partners || [], socials: db.socials || {}, team: db.team || []
+          partners: db.partners || [], socials: db.socials || {}, team: db.team || [], crm: db.crm || []
         };
         await saveData(SITES.mamas.binUrl, finalData);
         await send(chatId, `✅ <b>Published!</b>\n\n📌 <b>${title}</b>\n${tag ? `🏷 ${tag}\n` : ''}${result1 ? `💰 ${result1}\n` : ''}${result2 ? ` ${result2}` : ''}`);
@@ -332,6 +338,30 @@ module.exports = async (req, res) => {
     return res.status(200).send('OK')
   }
 
+  // ── CRM SHOWCASE ──
+  if (isAdmin && /^\/crm$/i.test(text)) {
+    const d = await getData(SITES.karios.binUrl)
+    await send(chatId, (d.crm||[]).length ? '<b>CRM sites:</b>\n' + d.crm.map((c,i)=>`${i+1}. ${c.name} — ${c.url}`).join('\n') + '\n\nRemove with /delcrm 1' : 'No CRM sites yet. Add: <code>crm: Name | What it does | https://site.com</code>')
+    return res.status(200).send('OK')
+  }
+  const delM = text.match(/^\/delcrm\s+(\d+)$/i)
+  if (isAdmin && delM) {
+    const d = await getData(SITES.karios.binUrl); const i = +delM[1]-1
+    if (!d.crm || !d.crm[i]) { await send(chatId, 'No CRM site with that number.'); return res.status(200).send('OK') }
+    const gone = d.crm.splice(i,1)[0]; await saveData(SITES.karios.binUrl, d)
+    await send(chatId, `🗑 Removed: ${gone.name}`); return res.status(200).send('OK')
+  }
+  const crmM = text.match(/^(?:karios\s*:?\s*)?crm\s*:\s*([\s\S]+)$/i)
+  if (isAdmin && crmM) {
+    const [name, desc, url] = crmM[1].split('|').map(s=>s.trim())
+    if (!name || !/^https?:\/\//i.test(url||'')) { await send(chatId, 'Format: <code>crm: Name | What it does | https://site.com</code>'); return res.status(200).send('OK') }
+    const d = await getData(SITES.karios.binUrl)
+    d.crm = [{ id: Date.now(), name, desc: desc||'', url, imgUrl: '', addedAt: new Date().toISOString() }, ...(d.crm||[])]
+    await saveData(SITES.karios.binUrl, d)
+    await send(chatId, `✅ CRM site added: <b>${name}</b>\nThe site shows a live preview automatically. Send a photo with caption <code>karios: crm: Name | Desc | URL</code> to use your own screenshot instead.`)
+    return res.status(200).send('OK')
+  }
+
   // ── PHOTO HANDLING ──
   if (photo && isAdmin) {
     const db = await getData(SITES.mamas.binUrl);
@@ -364,7 +394,7 @@ module.exports = async (req, res) => {
     const finalData = {
       works: [{ id: Date.now(), title: parts[0]||'Item', tag: parts[1]||'', result1: parts[2]||'', result2: parts[3]||'', imgUrl, addedAt: new Date().toISOString() }, ...(currentDb.works || [])],
       testimonials: currentDb.testimonials || [], logo: currentDb.logo || '', automations: currentDb.automations || [],
-      partners: currentDb.partners || [], socials: currentDb.socials || {}, team: currentDb.team || []
+      partners: currentDb.partners || [], socials: currentDb.socials || {}, team: currentDb.team || [], crm: currentDb.crm || []
     }
     await saveData(site.binUrl, finalData);
     await send(chatId, `✅ Added to ${site.name}!`);
