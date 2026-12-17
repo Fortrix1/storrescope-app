@@ -1,6 +1,1 @@
-{
-  "name": "karios-agency",
-  "version": "2.0.0",
-  "private": true,
-  "description": "Karios Agency website + Telegram-powered CMS (Vercel serverless)"
-}
+{"name":"karios-agency","version":"1.0.0","private":true}
