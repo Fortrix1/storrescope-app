@@ -9,7 +9,7 @@ module.exports = async (req, res) => {
   const CLOUD_NAME   = process.env.CLOUDINARY_NAME   || ''
   const CLOUD_KEY    = process.env.CLOUDINARY_KEY    || ''
   const CLOUD_SECRET = process.env.CLOUDINARY_SECRET || ''
-  const KARIOS_BIN   = (process.env.KARIOS_BIN_URL || '')
+  const KARIOS_BIN   = (process.env.KARIOS_BIN_URL || process.env.JSONBIN_URL || 'https://api.jsonbin.io/v3/b/6a2b9c8ff5f4af5e29e4612d')
   
   const SITES = {
     karios: {
@@ -20,7 +20,7 @@ module.exports = async (req, res) => {
     },
     mamas: {
       name: "Mama's Kitchen", emoji: '️',
-      binUrl: (process.env.MAMAS_BIN_URL || ''),
+      binUrl: (process.env.MAMAS_BIN_URL || (process.env.JSONBIN_BIN_MAMAS ? 'https://api.jsonbin.io/v3/b/' + process.env.JSONBIN_BIN_MAMAS : '') || 'https://api.jsonbin.io/v3/b/6a482123f5f4af5e295c3098'),
       itemFormat: 'Dish | Tag | Price | Description',
       itemExample: 'Jollof Rice | Bestseller | $12 | Smoky party rice with grilled chicken',
     },
@@ -48,16 +48,18 @@ module.exports = async (req, res) => {
     try {
       const r = await fetch(binUrl + '/latest', { headers: { 'X-Master-Key': BIN_KEY } })
       const d = await r.json()
-      const rec = d.record || {}
+      if (!d.record) throw new Error('read failed')
+      const rec = d.record
       return {
         works: rec.works || [], testimonials: rec.testimonials || [], logo: rec.logo || '',
         automations: rec.automations || [], partners: rec.partners || [], socials: rec.socials || {},
         team: rec.team || [], crm: rec.crm || [], crm: rec.crm || [], pending_voice: rec.pending_voice || null,
       }
-    } catch { return { works: [], testimonials: [], logo: '', automations: [], partners: [], socials: {}, team: [], pending_voice: null } }
+    } catch { return { works: [], testimonials: [], logo: '', _failed: true, automations: [], partners: [], socials: {}, team: [], pending_voice: null } }
   }
 
   async function saveData(binUrl, data) {
+    if (!binUrl || (data && data._failed)) return false
     try {
       const r = await fetch(binUrl, {
         method: 'PUT',
